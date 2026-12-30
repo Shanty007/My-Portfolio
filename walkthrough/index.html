@@ -22,7 +22,7 @@ header p{margin:6px 0 0;color:var(--soft)}
 #pins button{position:absolute;left:0;top:0;background:var(--text);color:var(--ink);border:0;border-radius:22px;padding:0 16px;font-weight:500;white-space:nowrap;will-change:transform}
 #pins button:hover,#pins button.on{background:var(--butter)}
 #back{position:absolute;left:24px;bottom:24px;background:var(--ink);border:1px solid var(--line);border-radius:22px;padding:0 20px;font-weight:500}
-#wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--soft)}
+#wait{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--soft)}
 aside{background:var(--panel);padding:24px 20px;display:flex;flex-direction:column;gap:14px;overflow:auto}
 h2{font-size:22px;line-height:1.15;font-weight:600;margin:0}
 aside p{margin:0;color:var(--soft)}
@@ -73,7 +73,9 @@ dining:{name:'Dining',off:1,pin:[9.6,2,1.2]},kitchen:{name:'Kitchen',off:1,pin:[
 bed1:{name:'Bedroom 1',off:1,pin:[9.6,2,4]},bed2:{name:'Bedroom 2',off:1,pin:[9.6,6,4]}
 };
 const C={Teak:0x8a5a3a,Teak_Solid:0x8a5a3a,Basalt:0x3e4148,Floor_Stone:0xd9d2c3,Lime_Plaster:0xf3ecdd,Geru_Terracotta:0xb35a3c,Brass:0xd0a050,Glass:0xffe2a0,Linen_Ivory:0xf0e8d8,Indigo_Fabric:0x3a4f8c,Paithani_Maroon:0x9a2f4a,Zari_Gold:0xdcb15e,Peacock_Teal:0x2a8484,Leaf_Green:0x5d8a52,Warm_Lamp:0xfff0c8,Dark_Bronze:0x3a332e,Terracotta_Clay:0xc07850,Block:0xc9cfdd,Block2:0xaab4ca,Roof:0x9a5540,Ground:0x2a4458,Path:0x7d889c,Tree:0x3f6b5c};
-const R=new THREE.WebGLRenderer({canvas:$('view'),antialias:true});
+const stop=m=>{$('wait').textContent=m;throw Error(m)};
+if(!window.THREE)stop('The 3D library did not load. Check your connection and reload the page.');
+let R;try{R=new THREE.WebGLRenderer({canvas:$('view'),antialias:true})}catch(e){stop('This browser cannot show 3D graphics. Try Chrome or Safari, or turn on hardware acceleration.')}
 R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x22386b);scene.fog=new THREE.Fog(0x22386b,34,75);
 const cam=new THREE.PerspectiveCamera(40,1,.05,150);cam.up.set(0,0,1);
