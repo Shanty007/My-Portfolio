@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bungalow walkthrough demo</title>
+<style>
+:root{color-scheme:dark;--ink:#101c33;--panel:#16264a;--line:#34466f;--text:#fdf6e3;--soft:#c3cbdf;--butter:#f5d98b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--ink);color:var(--text);font:16px/1.45 "Outfit",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;min-height:44px}
+button:focus-visible{outline:3px solid var(--butter);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap">
+</head><body>
+<style>
+main{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 300px}
+#stage{position:relative;overflow:hidden;touch-action:none}
+canvas{display:block;width:100%;height:100%}
+header{position:absolute;left:24px;top:20px;pointer-events:none;max-width:70%}
+h1{font-size:clamp(26px,3.4vw,42px);line-height:1.05;font-weight:600;margin:0}
+header p{margin:6px 0 0;color:var(--soft)}
+#pins button{position:absolute;left:0;top:0;background:var(--text);color:var(--ink);border:0;border-radius:22px;padding:0 16px;font-weight:500;white-space:nowrap;will-change:transform}
+#pins button:hover,#pins button.on{background:var(--butter)}
+#back{position:absolute;left:24px;bottom:24px;background:var(--ink);border:1px solid var(--line);border-radius:22px;padding:0 20px;font-weight:500}
+#wait{position:absolute;inset:0;display:grid;place-items:center;color:var(--soft)}
+aside{background:var(--panel);padding:24px 20px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+h2{font-size:22px;line-height:1.15;font-weight:600;margin:0}
+aside p{margin:0;color:var(--soft)}
+#list{display:flex;flex-direction:column;gap:8px}
+#list button{text-align:left;background:none;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+#list button:hover,#list button.on{background:var(--butter);color:var(--ink);border-color:var(--butter)}
+#list button:disabled{color:var(--soft);cursor:default;border-style:dashed;background:none;border-color:var(--line)}
+#list small{display:block;font-size:14px;opacity:.85}
+.note{margin-top:auto!important;font-size:14px}
+[hidden]{display:none!important}
+@media(max-width:760px){
+main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+aside{padding:14px 16px max(14px,env(safe-area-inset-bottom));gap:8px}
+#list{flex-direction:row;overflow-x:auto;margin-inline:-16px;padding:3px 16px}
+#list button{flex:none;max-width:220px}
+header{left:16px;top:16px;max-width:92%}#back{left:16px;bottom:16px}
+}
+</style>
+<main>
+<section id="stage" aria-label="3D view of the bungalow">
+<canvas id="view"></canvas>
+<header><h1>Bungalow walkthrough</h1><p>Block model. Drag to look around.</p></header>
+<div id="pins"></div>
+<button id="back" hidden>Back</button>
+<div id="wait" role="status">Loading the model…</div>
+</section>
+<aside>
+<h2 id="name">Whole house</h2><p id="about"></p>
+<div id="list"></div>
+<p class="note">Concept only. Room sizes are assumed; the exterior and dashed rooms are placeholders.</p>
+</aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),stage=$('stage'),V=(...a)=>new THREE.Vector3(...a);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// Each view: camera, what is visible, and where you can go next
+const S={
+house:{name:'Whole house',about:'Pick a floor to open it up.',eye:[-9.5,-15,8],at:[6,3.6,2.7],fov:40,go:['ground','first'],show:'room ceiling front wingG wingU roof'},
+ground:{name:'Ground floor',about:'The roof and upper wing lift away. Pick a room.',eye:[2.6,-11,13.5],at:[6.1,3.7,.6],fov:42,up:'house',go:['living','dining','kitchen'],show:'room wingG',pin:[-.6,-.2,1.5],box:[-.25,-.25,0,13,8.5,3]},
+first:{name:'First floor',about:'The gallery looks down into the living room.',eye:[2.6,-10,15.5],at:[6.1,4,2.8],fov:42,up:'house',go:['gallery','bed1','bed2'],show:'room wingG wingU',pin:[-.6,-.2,4.5],box:[-.25,-.25,3,13,8.5,3]},
+living:{name:'Living room',about:'Double height, 6.5 × 8 m. Pick a spot to step inside.',eye:[1.6,-6.8,9.6],at:[3.5,3.9,1.3],fov:44,up:'ground',go:['arch','jhula','gallery'],show:'room',pin:[3.4,2.2,1.6],box:[0,0,0,6.5,8,.12]},
+arch:{name:'Arch wall',about:'A 4.5 m cusped arch in teak on black basalt, with a geru panel.',eye:[1.9,3.4,1.65],at:[6.3,3.55,2.1],fov:66,inside:1,up:'living',go:['jhula','gallery'],show:'room ceiling front wingG wingU',pin:[6.2,3.5,3.4]},
+jhula:{name:'Jhula',about:'A teak swing on brass rods, under the gallery arches.',eye:[3.25,1.1,1.55],at:[3.25,7,1.75],fov:58,inside:1,up:'living',go:['arch','gallery'],show:'room ceiling front wingG wingU',pin:[3.25,6.9,1.3]},
+gallery:{name:'Gallery',about:'The view down from the first floor.',eye:[5.5,6.15,4.6],at:[2.2,2.1,.5],fov:66,inside:1,up:'living',go:['arch','jhula'],show:'room ceiling front wingG wingU',pin:[1.6,6.6,4.2]},
+dining:{name:'Dining',off:1,pin:[9.6,2,1.2]},kitchen:{name:'Kitchen',off:1,pin:[9.6,6,1.4]},
+bed1:{name:'Bedroom 1',off:1,pin:[9.6,2,4]},bed2:{name:'Bedroom 2',off:1,pin:[9.6,6,4]}
+};
+const C={Teak:0x8a5a3a,Teak_Solid:0x8a5a3a,Basalt:0x3e4148,Floor_Stone:0xd9d2c3,Lime_Plaster:0xf3ecdd,Geru_Terracotta:0xb35a3c,Brass:0xd0a050,Glass:0xffe2a0,Linen_Ivory:0xf0e8d8,Indigo_Fabric:0x3a4f8c,Paithani_Maroon:0x9a2f4a,Zari_Gold:0xdcb15e,Peacock_Teal:0x2a8484,Leaf_Green:0x5d8a52,Warm_Lamp:0xfff0c8,Dark_Bronze:0x3a332e,Terracotta_Clay:0xc07850,Block:0xc9cfdd,Block2:0xaab4ca,Roof:0x9a5540,Ground:0x2a4458,Path:0x7d889c,Tree:0x3f6b5c};
+const R=new THREE.WebGLRenderer({canvas:$('view'),antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x22386b);scene.fog=new THREE.Fog(0x22386b,34,75);
+const cam=new THREE.PerspectiveCamera(40,1,.05,150);cam.up.set(0,0,1);
+const sky=new THREE.HemisphereLight(0xe6ecff,0xa08d78,1.9);scene.add(sky);
+const sun=new THREE.DirectionalLight(0xffe0b0,2.6);sun.position.set(-11,-9,17);sun.target.position.set(6,4,0);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0006;sun.shadow.normalBias=.03;
+Object.assign(sun.shadow.camera,{left:-15,right:15,top:15,bottom:-15,near:1,far:50});scene.add(sun,sun.target);
+// Triangles are gathered per layer and colour, so the whole house is a few dozen meshes
+const layers={},soup={};
+const tri=(g,m,a)=>{const k=g+'|'+m;(soup[k]=soup[k]||[]).push(...a)};
+function addMesh(g,m,v,faces,ts){
+ const tris=[];
+ for(const f of faces){
+  const p=f.map(i=>V(v[i*3],v[i*3+1],v[i*3+2]));
+  if(p.length<5){for(let i=1;i<p.length-1;i++)tris.push(p[0],p[i],p[i+1]);continue}
+  const n=V();p.forEach((a,i)=>{const b=p[(i+1)%p.length];n.x+=(a.y-b.y)*(a.z+b.z);n.y+=(a.z-b.z)*(a.x+b.x);n.z+=(a.x-b.x)*(a.y+b.y)});
+  const ax=Math.abs(n.x),ay=Math.abs(n.y),az=Math.abs(n.z);
+  const q=p.map(a=>az>=ax&&az>=ay?new THREE.Vector2(a.x,a.y):ax>=ay?new THREE.Vector2(a.y,a.z):new THREE.Vector2(a.x,a.z));
+  for(const t of THREE.ShapeUtils.triangulateShape(q,[])){
+   let [a,b,c]=t.map(i=>p[i]);
+   if(b.clone().sub(a).cross(c.clone().sub(a)).dot(n)<0)[b,c]=[c,b];
+   tris.push(a,b,c)}
+ }
+ for(const t of ts){const M=new THREE.Matrix4().fromArray(t),o=[];for(const p of tris){const w=p.clone().applyMatrix4(M);o.push(w.x,w.y,w.z)}for(let i=0;i<o.length;i+=9e3)tri(g,m,o.slice(i,i+9e3))}
+}
+const I=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
+const F6=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
+function box(g,m,x,y,z,w,d,h){addMesh(g,m,[x,y,z,x+w,y,z,x+w,y+d,z,x,y+d,z,x,y,z+h,x+w,y,z+h,x+w,y+d,z+h,x,y+d,z+h],F6,[I])}
+function house(){
+ // front of the living room, with door and tall window
+ for(const b of [[-.2,0,2.5,6],[4.2,0,2.5,6],[2.3,2.7,1.9,.6],[2.3,5.4,1.9,.6]])box('front','Lime_Plaster',b[0],-.2,b[1],b[2],.2,b[3]);
+ box('front','Teak',2.3,-.14,0,1.9,.08,2.7);box('front','Glass',2.3,-.12,3.3,1.9,.05,2.1);
+ for(const x of [2.3,3.22,4.12])box('front','Teak',x,-.16,3.3,.08,.12,2.1);
+ // wing: placeholder rooms on two floors
+ for(const [L,z] of [['wingG',0],['wingU',3]]){
+  box(L,'Block2',6.7,-.2,z-.1,6,8.4,.1);
+  box(L,'Block',12.5,-.2,z,.2,8.4,2.9);box(L,'Block',6.7,8,z,5.8,.2,2.9);box(L,'Block',6.7,3.95,z,3.6,.12,2.9);
+  for(const b of [[6.7,0,1,2.9],[11.5,0,1,2.9],[7.7,0,3.8,.8],[7.7,2.4,3.8,.5]])box('front','Block',b[0],-.2,z+b[1],b[2],.2,b[3]);
+  box('front','Glass',7.7,-.12,z+.8,3.8,.05,1.6);
+ }
+ box('wingG','Block2',8.4,1.5,.68,2.6,1.1,.08);box('wingG','Block2',9.4,1.8,0,.6,.5,.68);
+ for(const x of [8.6,9.5,10.4])for(const y of [.95,2.75])box('wingG','Block',x,y,0,.45,.45,.45);
+ box('wingG','Block2',7,7.35,0,5.3,.62,.9);box('wingG','Block2',8.3,5.4,0,2.6,.85,.9);box('wingG','Block',11.7,4.4,0,.7,.8,2);
+ for(const y of [.9,5]){box('wingU','Block2',10.2,y,3,2.2,1.8,.45);box('wingU','Linen_Ivory',11.8,y+.15,3.45,.45,1.5,.15);box('wingU','Block2',12.3,y-.1,3,.12,2,1.1);box('wingU','Block2',6.9,y,3,.6,1.9,2.1)}
+ box('roof','Roof',-.8,-.9,6.16,14.1,9.8,.22);box('roof','Lime_Plaster',.4,.4,6.38,11.7,7.2,.35);box('roof','Block',9.2,4.8,6.73,2.6,2.4,1.7);
+ box('site','Path',-.6,-.6,-.3,13.7,9.2,.18);box('site','Path',2,-9,-.33,2.5,8.4,.1);
+ for(let i=0;i<2;i++)box('site','Path',1.9,-.9-i*.35,-.3,2.7,.35,.2-i*.1);
+ for(const [x,y,h] of [[-4,2,3.6],[-5,6.5,4.6],[-3.2,-4,2.6],[8,-5.5,2.4],[13.8,-4.4,3.2],[16.2,3,4.4],[15.6,8.8,3.8],[3,12,4.8],[10,12.4,4.2],[-7.5,-1,3.8]]){
+  box('site','Teak',x-.12,y-.12,-.35,.24,.24,h*.45);box('site','Tree',x-h*.24,y-h*.24,h*.32,h*.48,h*.48,h*.6)}
+}
+function finish(){
+ for(const k in soup){const [g,m]=k.split('|'),G=new THREE.BufferGeometry();
+  G.setAttribute('position',new THREE.Float32BufferAttribute(soup[k],3));G.computeVertexNormals();
+  const lit=m==='Glass'||m==='Warm_Lamp';
+  const M=new THREE.MeshStandardMaterial({color:C[m]||0xcccccc,roughness:.85,side:THREE.DoubleSide,emissive:lit?C[m]:0,emissiveIntensity:lit?.75:0});
+  M.userData.base=m==='Glass'?.45:1;
+  const o=new THREE.Mesh(G,M);o.castShadow=m!=='Glass';o.receiveShadow=true;
+  if(!layers[g]){layers[g]=new THREE.Group();layers[g].userData.o=1;scene.add(layers[g])}
+  layers[g].add(o);delete soup[k]}
+ const gr=new THREE.Mesh(new THREE.CircleGeometry(80,48),new THREE.MeshStandardMaterial({color:C.Ground,roughness:1}));gr.position.z=-.36;gr.receiveShadow=true;scene.add(gr);
+}
+const glow=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({color:0xf5d98b,transparent:true,opacity:.42,depthWrite:false}));glow.visible=false;scene.add(glow);
+let cur='house',eye=V(...S.house.eye),at=V(...S.house.at),fov=40,from=null,t=1,yaw=0,pitch=0,hot=null,pins=[];
+const ease=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
+const size=()=>[stage.clientWidth,stage.clientHeight];
+// On tall screens, step back outside and widen the lens inside
+function aim(s){const [w,h]=size(),a=w/h,T=V(...s.at),E=V(...s.eye);let f=s.fov;
+ if(s.inside)f=Math.min(84,Math.max(f,2*Math.atan(Math.tan(f*Math.PI/360)*.95/a)*180/Math.PI));
+ else E.sub(T).multiplyScalar(Math.max(1,1.08/a)).add(T);
+ return{E,T,f}}
+function mark(k){hot=k;document.querySelectorAll('[data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k===k));
+ const b=k&&S[k].box;glow.visible=!!b&&S[cur].go.includes(k);
+ if(b){glow.position.set(b[0]+b[3]/2,b[1]+b[4]/2,b[2]+b[5]/2);glow.scale.set(b[3]+.06,b[4]+.06,b[5]+.02)}}
+function go(k){if(!S[k]||S[k].off)return;cur=k;const s=S[k];mark(null);
+ from={E:eye.clone(),T:at.clone(),f:fov,y:yaw,p:pitch};t=calm?1:0;if(calm){yaw=pitch=0}
+ document.querySelector('header').hidden=k!=='house';$('name').textContent=s.name;$('about').textContent=s.about;$('back').hidden=!s.up;$('back').textContent=s.up?'Back to '+S[s.up].name.toLowerCase():'';
+ $('list').innerHTML=s.go.map(g=>`<button data-k="${g}" ${S[g].off?'disabled':''}>${S[g].name}${S[g].off?'<small>To be designed</small>':''}</button>`).join('');
+ $('pins').innerHTML=s.inside?'':s.go.filter(g=>!S[g].off).map(g=>`<button data-k="${g}">${S[g].name}</button>`).join('');
+ pins=[...$('pins').children].map(b=>({b,p:V(...S[b.dataset.k].pin)}));
+}
+for(const id of ['list','pins']){$(id).addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)go(b.dataset.k)});
+ $(id).addEventListener('pointerover',e=>{const b=e.target.closest('[data-k]');mark(b&&!b.disabled?b.dataset.k:null)});
+ $(id).addEventListener('pointerleave',()=>mark(null));$(id).addEventListener('focusin',e=>{const b=e.target.closest('[data-k]');if(b)mark(b.dataset.k)})}
+$('back').addEventListener('click',()=>go(S[cur].up));
+addEventListener('keydown',e=>{if(e.key==='Escape'&&S[cur].up)go(S[cur].up)});
+// hover or tap the model itself; drag to look around
+const ray=new THREE.Raycaster();let down=null,moved=0;
+function pick(e){const r=stage.getBoundingClientRect();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2),cam);
+ let best=null,d=1e9;for(const k of S[cur].go){const b=S[k].box;if(!b)continue;const p=ray.ray.intersectBox(new THREE.Box3(V(b[0],b[1],b[2]),V(b[0]+b[3],b[1]+b[4],b[2]+b[5])),V());if(p&&p.distanceTo(ray.ray.origin)<d){d=p.distanceTo(ray.ray.origin);best=k}}return best}
+const cv=$('view');
+cv.addEventListener('pointerdown',e=>{down=[e.clientX,e.clientY];moved=0;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(down){const dx=e.clientX-down[0],dy=e.clientY-down[1];moved+=Math.abs(dx)+Math.abs(dy);down=[e.clientX,e.clientY];
+  if(moved>6&&t>=1){yaw=Math.max(-1.1,Math.min(1.1,yaw+dx*.004));pitch=Math.max(-.35,Math.min(.35,pitch+dy*.003))}}
+ else if(e.pointerType==='mouse'){const k=pick(e);if(k!==hot)mark(k);cv.style.cursor=k?'pointer':'grab'}});
+cv.addEventListener('pointerup',e=>{down=null;if(moved<8){const k=pick(e);if(k)go(k)}});
+cv.addEventListener('pointercancel',()=>down=null);cv.addEventListener('pointerleave',()=>{if(!down)mark(null)});
+let last=0;
+function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;
+ const [w,h]=size();if(cv.dataset.s!==w+'x'+h){cv.dataset.s=w+'x'+h;R.setSize(w,h,false);cam.aspect=w/h}
+ const s=S[cur],A=aim(s);
+ if(from&&t<1){t=Math.min(1,t+dt/2.1);const k=ease(t);eye.lerpVectors(from.E,A.E,k);at.lerpVectors(from.T,A.T,k);fov=from.f+(A.f-from.f)*k;yaw=from.y*(1-k);pitch=from.p*(1-k)}
+ else{eye.copy(A.E);at.copy(A.T);fov=A.f}
+ const d=at.clone().sub(eye),side=V(d.y,-d.x,0).normalize();
+ d.applyAxisAngle(V(0,0,1),s.inside?yaw:-yaw).applyAxisAngle(side.applyAxisAngle(V(0,0,1),s.inside?yaw:-yaw),s.inside?pitch:-pitch);
+ if(s.inside){cam.position.copy(eye);cam.lookAt(eye.clone().add(d))}else{cam.position.copy(at.clone().sub(d));cam.position.z=Math.max(.6,cam.position.z);cam.lookAt(at)}
+ cam.fov=fov;cam.updateProjectionMatrix();
+ sky.intensity+=((s.inside?3.6:2.1)-sky.intensity)*Math.min(1,dt*2);
+ const show=s.show.split(' ');
+ for(const g in layers){if(g==='site')continue;const L=layers[g],u=L.userData,to=show.includes(g)?1:0;if(u.o!==to)u.o=calm?to:to>u.o?Math.min(1,u.o+dt/.7):Math.max(0,u.o-dt/.7);
+  L.visible=u.o>.01;L.position.z=(g==='roof'||g==='wingU'||g==='ceiling')?(1-ease(u.o))*5:0;
+  for(const o of L.children){const m=o.material,p=u.o*m.userData.base,tr=p<.999;if(m.transparent!==tr){m.transparent=tr;m.needsUpdate=true}m.opacity=p;m.depthWrite=p>.6;o.castShadow=u.o>.6&&m.userData.base===1}}
+ R.render(scene,cam);
+ for(const {b,p} of pins){const q=p.clone().project(cam),x=Math.max(b.offsetWidth/2+8,Math.min(w-b.offsetWidth/2-8,(q.x+1)/2*w)),y=Math.max(96,Math.min(h-90,(1-q.y)/2*h));
+  b.style.transform=`translate(${x-b.offsetWidth/2}px,${y-22}px)`;b.style.opacity=t<.75?0:1;b.style.pointerEvents=t<.75?'none':'auto'}
+}
+fetch('room.json').then(r=>{if(!r.ok)throw 0;return r.json()}).then(D=>{
+ for(const r of D)addMesh(r.g,r.m,r.v,r.f,r.t);house();finish();$('wait').hidden=true;go('house');t=1;requestAnimationFrame(frame);window.demo={go,get t(){return t}};
+}).catch(e=>{$('wait').textContent='The model did not load. Reload the page to try again.';console.error(e)});
+}
+</script></body></html>
